@@ -159,14 +159,15 @@
 
   /* PLAYERS TAB */
   .add-player-form { display: flex; flex-wrap: wrap; gap: 8px; }
-  .add-player-form input { flex: 1 0 100%; }
+  .add-player-form #new-player-name { flex: 1 0 100%; }
+  .add-player-form #new-player-born { flex: 1 0 84px; min-width: 0; }
   .add-player-form select { flex: 0 0 76px; min-width: 0; }
-  .add-player-form #new-player-cat { flex: 1; }
+  .add-player-form #new-player-cat { flex: 1 1 90px; }
   .add-btn { background: var(--accent-fill); color: var(--on-accent); border: none; border-radius: 8px; padding: 0 16px; font-size: 20px; font-weight: 700; cursor: pointer; flex-shrink: 0; }
   .player-manage-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--bg2); border-radius: 10px; margin-bottom: 6px; }
   .player-manage-item .player-info { flex: 1; }
   .del-btn { background: none; border: none; color: var(--text3); font-size: 18px; cursor: pointer; padding: 4px; }
-  .del-btn:hover { color: var(--red); }
+  .del-btn:hover { color: var(--accent); }
 
   /* SETTINGS */
   .setting-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
@@ -341,6 +342,7 @@
           <option value="ZZ">ZZ</option>
           <option value="ÚT">ÚT</option>
         </select>
+        <input type="number" id="new-player-born" inputmode="numeric" placeholder="Ročník" aria-label="Ročník narození">
         <button class="add-btn" onclick="addPlayer()">+</button>
       </div>
     </div>
@@ -386,6 +388,22 @@
   </div>
 </div>
 
+<!-- Úprava hráče -->
+<div class="modal-overlay" id="player-modal" onclick="if(event.target===this)closePlayerModal()">
+  <div class="modal">
+    <button class="modal-close" aria-label="Zavřít" onclick="closePlayerModal()">✕</button>
+    <div class="modal-title" style="margin-bottom:16px" data-f="Upravit hráčku" data-m="Upravit hráče">Upravit hráče</div>
+    <div class="input-group" style="margin-bottom:14px"><label for="edit-player-name">Jméno a příjmení</label><input type="text" id="edit-player-name"></div>
+    <div class="input-row">
+      <div class="input-group"><label for="edit-player-pos">Post</label><select id="edit-player-pos"></select></div>
+      <div class="input-group"><label for="edit-player-born">Ročník narození</label><input type="number" id="edit-player-born" inputmode="numeric" placeholder="nepovinné"></div>
+    </div>
+    <div class="input-group two-teams" style="margin-bottom:14px"><label for="edit-player-cat">Tým</label><select id="edit-player-cat"></select></div>
+    <button class="save-btn" onclick="savePlayer()">Uložit změny</button>
+    <button class="act-btn act-red" style="width:100%;margin-top:10px" onclick="deletePlayer(state.editingPlayerId)">🗑 Smazat ze soupisky</button>
+  </div>
+</div>
+
 <!-- Google Sheets Modal -->
 <div class="modal-overlay" id="sheets-modal" onclick="if(event.target===this)closeSheetsModal()">
   <div class="modal">
@@ -415,9 +433,10 @@
         <span style="font-size:11px;color:var(--text3);letter-spacing:1px;text-transform:uppercase">Apps Script kód</span>
         <button onclick="copyScript()" style="background:none;border:1px solid var(--border);color:var(--accent);font-size:11px;padding:3px 10px;border-radius:4px;cursor:pointer">Kopírovat</button>
       </div>
-      <pre id="script-code" style="font-size:10px;color:var(--text2);overflow-x:auto;white-space:pre-wrap;line-height:1.5">// Docházka, verze 3: jména v řádcích, každý záznam ve vlastním sloupci
-const VERSION = 3;
-const MARK = 'dochazka-v3';
+      <pre id="script-code" style="font-size:10px;color:var(--text2);overflow-x:auto;white-space:pre-wrap;line-height:1.5">// Docházka, verze 4: jména v řádcích, každý záznam ve vlastním sloupci
+const VERSION = 4;
+const MARK = 'dochazka-v4';
+const OLD_MARK = 'dochazka-v3'; // listy bez sloupce Ročník
 const CODES = {present: 'P', absent: 'N', excused: 'O', other: 'J'};
 const COLORS = {P: '#b7e1cd', N: '#f4c7c3', O: '#fce8b2', J: '#c9daf8'};
 const LEGEND = ['P = přítomnost', 'N = nepřítomnost', 'O = omluveno', 'J = jiné'];
@@ -425,7 +444,7 @@ const HEAD = {
   training: ['Datum', 'Čas', 'Tým', 'Poznámka', 'Přítomno'],
   match: ['Datum', 'Čas', 'Soupeř', 'Skóre', 'Poznámka', 'Góly a asistence', 'Přítomno']
 };
-const FIRST = 6; // první sloupec se záznamem
+const FIRST = 7; // první sloupec se záznamem
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
@@ -434,6 +453,7 @@ function doPost(e) {
     const data = JSON.parse(e.postData.contents);
     if (!Array.isArray(data.records)) throw new Error('Neznámý formát dat');
     const ss = SpreadsheetApp.getActiveSpreadsheet();
+    ss.getSheets().forEach(upgrade);
     const touched = {};
     data.records.forEach(r =&gt; saveRecord(ss, r).forEach(name =&gt; { touched[name] = true; }));
     Object.keys(touched).forEach(name =&gt; refresh(ss.getSheetByName(name)));
@@ -497,9 +517,9 @@ function saveRecord(ss, r) {
       ids.push(String(p.id));
       index = ids.length - 1;
     }
-    sheet.getRange(headRows + 1 + index, 1, 1, 3)
+    sheet.getRange(headRows + 1 + index, 1, 1, 4)
       .setNumberFormat('@').setFontWeight('normal')
-      .setValues([[String(p.id), p.name, p.category || '']]);
+      .setValues([[String(p.id), p.name, p.category || '', String(p.born || '')]]);
   });
 
   const d = r.date.split('-').map(Number);
@@ -529,26 +549,38 @@ function isOurs(sheet) {
   return sheet.getRange(1, 1).getDisplayValue().indexOf(MARK) === 0;
 }
 
+// Do listů z verze 3 doplní sloupec Ročník
+function upgrade(sheet) {
+  const mark = sheet.getRange(1, 1).getDisplayValue();
+  if (mark.indexOf(OLD_MARK) !== 0) return;
+  const type = mark.split(':')[1];
+  sheet.insertColumnAfter(3);
+  sheet.setColumnWidth(4, 65);
+  sheet.getRange(HEAD[type].length + 2, 4).setNumberFormat('@').setFontWeight('bold').setValues([['Ročník']]);
+  sheet.getRange(1, 1).setValues([[MARK + ':' + type]]);
+}
+
 function getSheet(ss, name, type) {
   let sheet = ss.getSheetByName(name);
   if (sheet &amp;&amp; isOurs(sheet)) return sheet;
   if (sheet &amp;&amp; sheet.getLastRow() &gt; 0) throw new Error('List "' + name + '" už existuje a má jiný obsah. Přejmenujte ho.');
   if (!sheet) sheet = ss.insertSheet(name);
   const head = HEAD[type];
-  const rows = [[MARK + ':' + type, '', '', '', '']]
-    .concat(head.map((h, i) =&gt; ['', h, LEGEND[i] || '', '', '']))
-    .concat([['', 'Jméno', 'Tým', 'Přítomnost', 'Účast']]);
-  sheet.getRange(1, 1, rows.length, 5).setNumberFormat('@').setValues(rows);
+  const rows = [[MARK + ':' + type, '', '', '', '', '']]
+    .concat(head.map((h, i) =&gt; ['', h, LEGEND[i] || '', '', '', '']))
+    .concat([['', 'Jméno', 'Tým', 'Ročník', 'Přítomnost', 'Účast']]);
+  sheet.getRange(1, 1, rows.length, 6).setNumberFormat('@').setValues(rows);
   sheet.getRange(1, 1, rows.length, 2).setFontWeight('bold');
-  sheet.getRange(rows.length, 1, 1, 5).setFontWeight('bold');
+  sheet.getRange(rows.length, 1, 1, 6).setFontWeight('bold');
   sheet.hideRows(1);
   sheet.hideColumns(1);
   sheet.setFrozenRows(2);
   sheet.setFrozenColumns(2);
   sheet.setColumnWidth(2, 150);
   sheet.setColumnWidth(3, 110);
-  sheet.setColumnWidth(4, 90);
-  sheet.setColumnWidth(5, 65);
+  sheet.setColumnWidth(4, 65);
+  sheet.setColumnWidth(5, 90);
+  sheet.setColumnWidth(6, 65);
   return sheet;
 }
 
@@ -584,7 +616,7 @@ function refresh(sheet) {
     const present = codes.filter(v =&gt; v === 'P').length;
     return [String(present), codes.length ? Math.round(present / codes.length * 100) + ' %' : ''];
   });
-  sheet.getRange(top, 4, count, 2).setNumberFormat('@').setFontWeight('normal').setHorizontalAlignment('center').setValues(summary);
+  sheet.getRange(top, 5, count, 2).setNumberFormat('@').setFontWeight('normal').setHorizontalAlignment('center').setValues(summary);
   cols.forEach(c =&gt; {
     sheet.getRange(top, c, count, 1).setBackgrounds(values.map(row =&gt; [COLORS[row[c - 1].trim().toUpperCase()] || null]));
   });
@@ -999,7 +1031,7 @@ function saveSetup() {
     };
     players = (from ? from.players : state.legacyPlayers).map(p => {
       const cat = sameTeam(p.cat);
-      return {id: p.id, name: p.name, pos: p.pos, cat, also: !!cat && !!p.also};
+      return {id: p.id, name: p.name, pos: p.pos, born: p.born || '', cat, also: !!cat && !!p.also};
     });
   }
 
@@ -1442,10 +1474,10 @@ function renderPlayerManage() {
       <div class="player-avatar">${initials(p.name)}</div>
       <div class="player-info">
         <div class="player-name">${esc(p.name)}</div>
-        <div class="player-pos">${esc(p.pos)}</div>
+        <div class="player-pos">${[p.pos, p.born].filter(Boolean).map(esc).join(' · ')}</div>
       </div>
       ${two ? `<select class="cat-select" aria-label="Tým" onchange="setPlayerCat(${p.id},this.value)">${catOptions(p)}</select>` : ''}
-      <button class="del-btn" aria-label="Smazat" onclick="deletePlayer(${p.id})">🗑</button>`;
+      <button class="del-btn" aria-label="Upravit" onclick="openPlayerModal(${p.id})">✏️</button>`;
     list.appendChild(item);
   });
 }
@@ -1480,9 +1512,67 @@ function addPlayer() {
   const cat = teamsOf().length ? $('new-player-cat').value : '';
   if (!name) { showToast('Zadejte jméno', true); return; }
   if (teamsOf().length && !cat) { showToast('Vyberte tým', true); return; }
-  if (!setPlayers([...state.players, {id: Date.now(), name, pos: $('new-player-pos').value, ...parseCat(cat)}])) return;
+  const born = parseBorn($('new-player-born').value);
+  if (born === null) return;
+  if (!setPlayers([...state.players, {id: Date.now(), name, pos: $('new-player-pos').value, born, ...parseCat(cat)}])) return;
   $('new-player-name').value = '';
+  $('new-player-born').value = '';
   showToast(g('✅ Hráčka přidána','✅ Hráč přidán'));
+}
+
+// Vrátí ročník, '' když není vyplněný, nebo null, když je chybný
+function parseBorn(value) {
+  if (!value.trim()) return '';
+  const year = Number(value);
+  if (Number.isInteger(year) && year >= 1920 && year <= new Date().getFullYear()) return year;
+  showToast('Ročník zadejte čtyřmi číslicemi, např. 2017', true);
+  return null;
+}
+
+function openPlayerModal(id) {
+  const p = state.players.find(p => p.id === id);
+  if (!p) return;
+  state.editingPlayerId = id;
+  $('edit-player-name').value = p.name;
+  $('edit-player-pos').innerHTML = $('new-player-pos').innerHTML;
+  $('edit-player-pos').value = p.pos;
+  $('edit-player-born').value = p.born || '';
+  $('edit-player-cat').innerHTML = catOptions(p);
+  $('player-modal').classList.add('open');
+}
+function closePlayerModal() {
+  $('player-modal').classList.remove('open');
+}
+
+function savePlayer() {
+  const id = state.editingPlayerId;
+  const old = state.players.find(p => p.id === id);
+  const name = $('edit-player-name').value.trim();
+  if (!name) { showToast('Zadejte jméno', true); return; }
+  const born = parseBorn($('edit-player-born').value);
+  if (born === null) return;
+  const team = teamsOf().length ? parseCat($('edit-player-cat').value) : {}; // u jednoho týmu zařazení neměnit
+  const next = {...old, name, pos: $('edit-player-pos').value || old.pos, born, ...team};
+  if (!setPlayers(state.players.map(p => p.id === id ? next : p))) return;
+
+  const renamed = name !== old.name;
+  if (renamed || born !== (old.born || '')) {
+    // Opravené jméno patří do všech záznamů sezóny. Ročník je v tabulce jednou na každém
+    // listu, stačí proto znovu odeslat jeden záznam z každého listu.
+    const sheets = new Set();
+    const sessions = state.sessions.map(s => {
+      if (sessionSeason(s) !== state.season || !s.players.some(p => p.id === id)) return s;
+      const sheet = s.type === 'match' ? 'match-' + s.category : 'training';
+      if (!renamed && sheets.has(sheet)) return s;
+      sheets.add(sheet);
+      return {...s, synced: false, players: s.players.map(p => p.id === id ? {...p, name} : p)};
+    });
+    if (persist('sessions', sessions)) state.sessions = sessions;
+    renderChecklist();
+    sendPending();
+  }
+  closePlayerModal();
+  showToast('✅ Změny uloženy');
 }
 
 function deletePlayer(id) {
@@ -1492,6 +1582,7 @@ function deletePlayer(id) {
     delete state.attendance[id];
     delete state.playerStats[id];
   }
+  closePlayerModal();
 }
 
 // ---- BACKUP ----
@@ -1521,7 +1612,9 @@ function parseBackup(text) {
   const teamId = v => { check(!v || /^[A-Za-z0-9]{1,10}$/.test(v)); return str(v); };
   const player = p => {
     check(p && Number.isSafeInteger(p.id) && typeof p.name === 'string' && p.name.trim());
-    return {id: p.id, name: p.name, pos: str(p.pos), cat: teamId(p.cat), also: p.also === true};
+    const out = {id: p.id, name: p.name, pos: str(p.pos), cat: teamId(p.cat), also: p.also === true};
+    if (Number.isInteger(p.born)) out.born = p.born;
+    return out;
   };
   const unique = items => { check(new Set(items.map(i => i.id)).size === items.length); return items; };
   const data = JSON.parse(text);
@@ -1631,11 +1724,14 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 navigator.storage?.persist?.().catch(() => {});
 
 // Záznamy uložené bez signálu odešle, jakmile je připojení
-let sendingPending = false;
+let sendingPending = false, sendAgain = false; // sendAgain: během odesílání přibyla změna
 async function sendPending() {
-  if (!state.sheetsUrl || sendingPending) return;
+  if (!state.sheetsUrl) return;
+  if (sendingPending) { sendAgain = true; return; }
   sendingPending = true;
-  try { await sendPendingNow(); } finally { sendingPending = false; }
+  try {
+    do { sendAgain = false; await sendPendingNow(); } while (sendAgain);
+  } finally { sendingPending = false; }
 }
 async function sendPendingNow() {
   const pending = state.sessions.filter(s => s.synced === false);
@@ -1656,13 +1752,14 @@ function sheetsRecord(s) {
   const y = sessionSeason(s);
   const cfg = seasonCfg(y);
   // U jednoho týmu nese jeho název každý záznam, listy se podle něj jmenují
+  const born = id => cfg?.players.find(p => p.id === id)?.born || '';
   const single = cfg && cfg.count === 1 ? cfg.teams[0].name : '';
   return {
     id: s.id, type: s.type, season: `${y}-${String(y+1).slice(-2)}`,
     category: single || teamName(s.category, y),
     date: s.date, time: s.time || '', opponent: s.opponent || '', score: s.score || '', note: s.note || '',
     players: s.players.map(p => ({
-      id: p.id, name: p.name, category: teamName(p.cat, y) || teamName(rosterPlayer(p).cat, y),
+      id: p.id, name: p.name, category: teamName(p.cat, y) || teamName(rosterPlayer(p).cat, y), born: born(p.id),
       status: p.status, goals: +p.goals || 0, assists: +p.assists || 0,
     })),
   };
@@ -1683,6 +1780,7 @@ async function sendToSheets(sessions) {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const out = await res.json();
     if (!(out.version >= 3)) throw new Error('Starý skript');
+    state.scriptVersion = out.version;
     if (out.status !== 'ok') throw new Error(out.message || 'Chyba skriptu');
   } finally {
     clearTimeout(timer);
@@ -1715,8 +1813,13 @@ async function syncNow(all, silent) {
   return true;
 }
 
+// Skript verze 3 funguje dál, jen neumí ročníky
+function scriptHint() {
+  return state.scriptVersion < 4 && state.players.some(p => p.born) ? ' Pro ročníky v tabulce aktualizujte skript.' : '';
+}
+
 async function syncSession(session) {
-  if (await syncSessions([session])) showToast('✅ Uloženo a odesláno do Sheets!');
+  if (await syncSessions([session])) showToast('✅ Uloženo a odesláno do Sheets!' + scriptHint());
   if ($('tab-history').style.display !== 'none') renderHistory();
 }
 
@@ -1730,7 +1833,7 @@ async function syncSeason() {
     ok = await syncSessions(part);
     if (ok) done += part.length;
   }
-  if (ok) showToast(`✅ Odesláno do Sheets: ${done}`);
+  if (ok) showToast(`✅ Odesláno do Sheets: ${done}` + scriptHint());
   renderHistory();
 }
 
